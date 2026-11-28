@@ -620,3 +620,39 @@ footer{border-top:1px solid var(--line);padding:22px max(4vw,16px);color:var(--m
   .es-hist li{grid-template-columns:56px minmax(0,1fr) 64px}
   .es-hist li small{grid-column:2/-1}
 }
+
+/* Módulo 12: simulador del proyecto final y cierre */
+.prosim{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:12px;margin:1em 0 .6em;align-items:start}
+.prosim>div{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;min-width:0}
+.prosim>.ps-form{border:2px solid var(--coral)}
+.prosim>.ps-tabla{grid-column:1/-1}
+.prosim h4{margin:0 0 8px;font:650 15px "Sora",sans-serif;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.prosim h4 small{font:500 12.5px "Inter",sans-serif;color:var(--muted)}
+.prosim .hook-f label{font-size:13.5px;font-weight:600;color:var(--muted)}
+.prosim input[type=text],.prosim input[type=email],.prosim input[type=number],.prosim textarea{font:14px "Inter",sans-serif;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:40px;width:100%;min-width:0}
+.prosim textarea{resize:vertical;line-height:1.45}
+.prosim input:focus,.prosim textarea:focus{outline:2px solid var(--coral);outline-offset:1px;border-color:transparent}
+.ps-pasos{list-style:none;margin:0;padding:0;display:grid;gap:6px;counter-reset:ps}
+.ps-pasos>li{counter-increment:ps;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:9px;background:var(--bg)}
+.ps-pasos>li.trig{border-left-color:var(--coral)}
+.ps-pasos>li.ai{border-left-color:#8f6be8}
+.ps-pasos>li.ok{border-left-color:var(--ok)}
+.ps-pasos>li.bad{border-left-color:#d34a4a}
+.ps-pasos>li.as-empty{counter-increment:none;padding:10px 12px;color:var(--muted);font-size:14px}
+.ps-pasos summary{cursor:pointer;display:grid;grid-template-columns:24px minmax(0,auto) minmax(0,1fr);gap:8px;align-items:baseline;padding:8px 10px;font-size:13.5px;min-height:40px}
+.ps-pasos summary::before{content:counter(ps);display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--line);color:var(--muted);font:600 12px "Inter",sans-serif}
+.ps-pasos summary span{color:var(--muted);overflow-wrap:anywhere}
+.ps-pasos li.bad summary span{color:light-dark(#b42f2f,#ff8a8a)}
+.prosim pre{margin:0 10px 10px;background:var(--code-bg);color:var(--code-ink);border-radius:9px;padding:10px;font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow:auto;max-height:280px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ps-tabla pre{margin:10px 0 0}
+.ps-tabla .scroll{overflow-x:auto;border-radius:var(--r)}
+.ps-t{font-size:13px;min-width:640px}
+.ps-t th,.ps-t td{padding:7px 9px}
+.ps-t td:first-child{font-weight:600}
+.ps-t tr.u-alta td:nth-child(5){color:light-dark(#b42f2f,#ff8a8a);font-weight:600}
+.ps-tabla .sim-btns{margin-top:10px}
+.fin{margin:1.5em 0;padding:22px 24px;border-radius:var(--r);background:var(--plum);color:#fff;box-shadow:var(--sh)}
+.fin p{margin:0}
+.fin-t{font:700 24px "Sora",sans-serif;margin-bottom:6px!important;color:#ffb547}
+@media(max-width:900px){.prosim{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.ps-pasos summary{grid-template-columns:24px minmax(0,1fr)}.ps-pasos summary span{grid-column:2}}

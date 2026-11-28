@@ -248,3 +248,508 @@ Categoría: {{ $json.categoria }}
       <li><strong>Rama de error.</strong> En la misma pestaña, <strong>On Error</strong> = <strong>Continue (using error output)</strong>. Conecta la nueva salida <em>Error</em> también a <em>Preparar registro</em>. El Code ya está preparado: si no llega <code>output</code>, guarda la incidencia como <code>otro</code> / <code>media</code> con <code>clasificado_por</code> = <code>pendiente</code>.</li>
       <li><strong>Provoca el fallo.</strong> En el nodo <em>Gemini</em>, cambia <em>Model</em> a modo <em>Expression</em> y escribe <code>models/no-existe</code>. Envía el caso 1: tras los reintentos, el item sale por <em>Error</em> y la fila se guarda como <code>pendiente</code>. Deshaz el cambio.</li>
       <li><strong>Error workflow.</strong> En <strong>⋯ → Settings</strong>, elige <strong>Avisos de error</strong> en <em>Error Workflow</em>. Si falla algo que no está controlado (la tabla, por ejemplo), te llegará el aviso.</li>
+    </ol>
+
+    <h2 id="fase7">Fase 7 · El resumen diario</h2>
+    <ol class="steps">
+      <li><strong>Crea el workflow</strong> «Soporte · Resumen diario» con dos triggers: un <strong>Schedule Trigger</strong> llamado <strong>Cada mañana a las 9</strong> (<em>Trigger Interval</em> Days, <em>Days Between Triggers</em> 1, <em>Trigger at Hour</em> 9am) y un <strong>Trigger manually</strong> llamado <strong>Probar ahora</strong>. La hora sigue la zona horaria de tu instalación (<code>GENERIC_TIMEZONE</code>, módulo 2).</li>
+      <li><strong>Incidencias de 24 h.</strong> Conecta los dos triggers a un <strong>Data table</strong>: <em>Operation</em> <strong>Get</strong>, tabla <code>incidencias</code>, y una condición: <code>createdAt</code> · <em>Greater Than or Equal</em> · <code>{{ $now.minus({ days: 1 }).toISO() }}</code>. Activa <em>Return All</em>.</li>
+      <li><strong>Para los días tranquilos:</strong> en <em>Settings</em> de ese nodo, activa <strong>Always Output Data</strong>. Sin incidencias, sacará un item vacío y el workflow seguirá hasta el resumen (módulo 11).</li>
+      <li><strong>Resumir el día.</strong> Un <strong>Code</strong> en <strong>Run Once for All Items</strong>:
+        <div class="code"><div class="h">Código de «Resumir el día»<button class="copy" type="button">Copiar</button></div><pre><code>// Se ejecuta una vez con todas las incidencias de las últimas 24 horas
+// (si no hay ninguna, llega un item vacío gracias a Always Output Data)
+const filas = $input.all().map(i =&gt; i.json).filter(f =&gt; f.ticket);
+const fecha = $now.setLocale('es').toFormat("cccc d 'de' LLLL");
+
+if (filas.length === 0) {
+  return [{ json: { total: 0, texto: `Soporte · ${fecha}: ninguna incidencia nueva.` } }];
+}
+
+// Cuenta cuántas filas hay de cada valor de un campo
+const contar = campo =&gt; filas.reduce((acc, f) =&gt; {
+  acc[f[campo]] = (acc[f[campo]] ?? 0) + 1;
+  return acc;
+}, {});
+const porCategoria = contar('categoria');
+const porUrgencia = contar('urgencia');
+const urgentes = filas.filter(f =&gt; f.urgencia === 'alta');
+const pendientes = filas.filter(f =&gt; f.clasificado_por === 'pendiente');
+
+const lineas = [
+  `Soporte · ${fecha}`,
+  `Incidencias nuevas: ${filas.length}`,
+  'Por categoría: ' + Object.entries(porCategoria).map(([c, n]) =&gt; `${c} ${n}`).join(', '),
+  'Por urgencia: ' + ['alta', 'media', 'baja'].map(u =&gt; `${u} ${porUrgencia[u] ?? 0}`).join(', ')
+];
+if (urgentes.length) {
+  lineas.push('', 'Urgentes:');
+  urgentes.forEach(f =&gt; lineas.push(`- ${f.ticket} · ${f.nombre}: ${f.resumen}`));
+}
+if (pendientes.length) lineas.push('', `Sin clasificar (revisar a mano): ${pendientes.length}`);
+
+return [{
+  json: {
+    total: filas.length,
+    por_categoria: porCategoria,
+    por_urgencia: porUrgencia,
+    urgentes: urgentes.length,
+    pendientes: pendientes.length,
+    texto: lineas.join('\n')
+  }
+}];</code></pre></div>
+      </li>
+      <li><strong>Enviar resumen.</strong> Un <strong>Telegram</strong> (o Gmail) con <em>Text</em> = <code>{{ $json.texto }}</code>.</li>
+      <li><strong>Prueba</strong> con <em>Probar ahora</em>: el texto resume las incidencias que enviaste en las fases anteriores. Asigna también <strong>Avisos de error</strong> en sus <em>Settings</em>.</li>
+    </ol>
+
+    <h2 id="fase8">Fase 8 · Publicar y comprobar</h2>
+    <ol class="steps">
+      <li><strong>Publica</strong> los dos workflows (<kbd>Shift</kbd> + <kbd>P</kbd>).</li>
+      <li>Abre el formulario de producción: en el nodo <em>Formulario de soporte</em>, <em>Production URL</em> (<code>http://localhost:5678/form/soporte-lumen</code>). Envía los 5 casos.</li>
+      <li>Comprueba en <strong>Executions</strong> que hay 5 ejecuciones correctas, en la tabla que hay 5 filas nuevas y en Telegram que han llegado los avisos urgentes.</li>
+      <li>Repasa la lista de comprobación de producción y márcala.</li>
+    </ol>
+    <h3>Lista de comprobación de producción</h3>
+    <ul class="check" id="checklist" data-ok="¡Enhorabuena! Tu centro de soporte está listo para funcionar solo.">
+      <li><label><input type="checkbox"><span>Los nodos tienen nombres que explican lo que hacen (nada de «HTTP Request1»)</span></label></li>
+      <li><label><input type="checkbox"><span>He probado los 5 casos, incluido un fallo provocado de la IA</span></label></li>
+      <li><label><input type="checkbox"><span>Ninguna credencial ni clave está escrita en un parámetro: todas están en Credentials</span></label></li>
+      <li><label><input type="checkbox"><span>El nodo de IA tiene Retry On Fail y una rama de error que guarda el mensaje</span></label></li>
+      <li><label><input type="checkbox"><span>Los dos workflows tienen asignado el error workflow, y este está publicado</span></label></li>
+      <li><label><input type="checkbox"><span>Los dos workflows están publicados y he probado el formulario de producción</span></label></li>
+      <li><label><input type="checkbox"><span>He quitado los datos fijados (pin) que usé para probar</span></label></li>
+      <li><label><input type="checkbox"><span>He descargado una copia de los workflows (⋯ → Download) y sé dónde está la clave de cifrado (módulo 8)</span></label></li>
+    </ul>
+    <p class="check-msg" id="check-msg" aria-live="polite"></p>
+
+    <h2 id="solucion">Solución</h2>
+    <p>Los dos workflows del proyecto. Antes de pegarlos, crea la tabla <code>incidencias</code> (fase 1): los nodos <em>Data table</em> la buscan por su nombre. Al pegar, elige tu credencial en <em>Gemini</em> y, si usas Telegram, actívalo (viene desactivado), elige la credencial y cambia <code>TU_CHAT_ID</code>. El tercero, «Avisos de error», es la solución del módulo 11.</p>
+    <div class="tabs">
+      <div role="tablist" aria-label="Workflows de la solución">
+        <button role="tab" id="t-sa" aria-controls="p-sa" aria-selected="true">Recibir incidencias</button>
+        <button role="tab" id="t-sb" aria-controls="p-sb" aria-selected="false">Resumen diario</button>
+      </div>
+      <div role="tabpanel" id="p-sa" aria-labelledby="t-sa">
+        <div class="code"><div class="h">Workflow «Soporte · Recibir incidencias» (JSON para pegar en el lienzo)<button class="copy" type="button">Copiar</button></div><pre><code>{
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Soporte de Lumen",
+        "formDescription": "Cuéntanos qué ha pasado y te responderemos lo antes posible.",
+        "formFields": {"values": [{"fieldLabel": "Nombre", "fieldName": "nombre", "requiredField": true}, {"fieldLabel": "Email", "fieldName": "email", "fieldType": "email", "requiredField": true}, {"fieldLabel": "Número de pedido (si lo tienes)", "fieldName": "pedido", "fieldType": "number"}, {"fieldLabel": "¿En qué podemos ayudarte?", "fieldName": "mensaje", "fieldType": "textarea", "requiredField": true}]},
+        "options": {"path": "soporte-lumen", "buttonLabel": "Enviar", "appendAttribution": false, "respondWithOptions": {"values": {"respondWith": "text", "formSubmittedText": "Gracias. Hemos recibido tu mensaje y te responderemos pronto."}}}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [0, 0],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0001",
+      "name": "Formulario de soporte",
+      "webhookId": "8a1b2c3d-4e5f-4a6b-9c7d-0e1f2a3b4c5d"
+    },
+    {
+      "parameters": {
+        "assignments": {"assignments": [{"id": "nombre-1", "name": "nombre", "value": "={{ $json.nombre.trim().toTitleCase() }}", "type": "string"}, {"id": "email-2", "name": "email", "value": "={{ $json.email.trim().toLowerCase() }}", "type": "string"}, {"id": "pedido-3", "name": "pedido", "value": "={{ $json.pedido ? String($json.pedido) : '' }}", "type": "string"}, {"id": "mensaje-4", "name": "mensaje", "value": "={{ $json.mensaje.trim() }}", "type": "string"}]},
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 0],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0002",
+      "name": "Normalizar"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Clasifica este mensaje de un cliente.\n\nCliente: {{ $json.nombre }}\nPedido: {{ $json.pedido || 'sin número' }}\nMensaje: {{ $json.mensaje }}",
+        "hasOutputParser": true,
+        "messages": {"messageValues": [{"message": "Eres el asistente de soporte de Lumen, una tienda online de lámparas. Clasificas cada mensaje de un cliente y propones una respuesta.\n- categoria: envio, devolucion, pago, producto u otro.\n- urgencia: alta (cobro duplicado, producto roto o peligroso, pedido perdido más de 7 días, cliente muy enfadado), media (dudas sobre un pedido en curso, cambios y devoluciones) o baja (preguntas generales y sugerencias).\n- resumen: una frase de 15 palabras como máximo.\n- respuesta: borrador amable en español, de 2 a 4 frases, tuteando. No inventes datos ni prometas plazos o reembolsos concretos."}]}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [440, 0],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0003",
+      "name": "Clasificar con IA",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {"modelName": "models/gemini-3.8-flash", "options": {"temperature": 0.2}},
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [380, 220],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0004",
+      "name": "Gemini"
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"categoria\": \"envio\",\n  \"urgencia\": \"media\",\n  \"resumen\": \"El pedido 1051 no ha llegado y el seguimiento no avanza\",\n  \"respuesta\": \"Hola, Marta: siento el retraso con tu pedido. Lo estamos revisando con la empresa de transporte y te escribimos en cuanto sepamos algo.\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [540, 220],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0005",
+      "name": "Formato de la respuesta"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Se ejecuta una vez por incidencia\n// Datos del formulario (normalizados) y clasificación de la IA\nconst f = $('Normalizar').item.json;\nconst ia = $json.output ?? {};   // si la IA falló, llega sin «output»\n\nconst urgencia = ['alta', 'media', 'baja'].includes(ia.urgencia) ? ia.urgencia : 'media';\nconst prioridad = { alta: 1, media: 2, baja: 3 }[urgencia];\n\nreturn {\n  ticket: 'SOP-' + $execution.id,\n  nombre: f.nombre,\n  email: f.email,\n  pedido: f.pedido,\n  mensaje: f.mensaje,\n  categoria: ia.categoria ?? 'otro',\n  urgencia,\n  prioridad,\n  resumen: ia.resumen ?? f.mensaje.slice(0, 80),\n  respuesta: ia.respuesta ?? '',\n  clasificado_por: ia.categoria ? 'ia' : 'pendiente'\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 0],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0006",
+      "name": "Preparar registro"
+    },
+    {
+      "parameters": {
+        "dataTableId": {"__rl": true, "mode": "name", "value": "incidencias"},
+        "columns": {"mappingMode": "autoMapInputData", "value": {}, "matchingColumns": [], "schema": []},
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [980, 0],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0007",
+      "name": "Guardar incidencia"
+    },
+    {
+      "parameters": {
+        "conditions": {"options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 4}, "conditions": [{"id": "urg-1", "leftValue": "={{ $json.urgencia }}", "rightValue": "alta", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"},
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1200, 0],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0008",
+      "name": "¿Urgente?"
+    },
+    {
+      "parameters": {
+        "chatId": "TU_CHAT_ID",
+        "text": "=Incidencia URGENTE {{ $json.ticket }}\n{{ $json.nombre }} ({{ $json.email }})\nCategoría: {{ $json.categoria }}\n{{ $json.resumen }}",
+        "additionalFields": {"parse_mode": "HTML", "appendAttribution": false}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1420, -100],
+      "id": "d4e5f6a7-12aa-4b1c-8d2e-3f4a5b6c0009",
+      "name": "Avisar por Telegram",
+      "webhookId": "9b2c3d4e-5f6a-4b7c-8d9e-1f2a3b4c5d6e",
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Formulario de soporte": {"main": [[{"node": "Normalizar", "type": "main", "index": 0}]]},
+    "Normalizar": {"main": [[{"node": "Clasificar con IA", "type": "main", "index": 0}]]},
+    "Clasificar con IA": {"main": [[{"node": "Preparar registro", "type": "main", "index": 0}], [{"node": "Preparar registro", "type": "main", "index": 0}]]},
+    "Gemini": {"ai_languageModel": [[{"node": "Clasificar con IA", "type": "ai_languageModel", "index": 0}]]},
+    "Formato de la respuesta": {"ai_outputParser": [[{"node": "Clasificar con IA", "type": "ai_outputParser", "index": 0}]]},
+    "Preparar registro": {"main": [[{"node": "Guardar incidencia", "type": "main", "index": 0}]]},
+    "Guardar incidencia": {"main": [[{"node": "¿Urgente?", "type": "main", "index": 0}]]},
+    "¿Urgente?": {"main": [[{"node": "Avisar por Telegram", "type": "main", "index": 0}], []]}
+  }
+}</code></pre></div>
+      </div>
+      <div role="tabpanel" id="p-sb" aria-labelledby="t-sb" hidden>
+        <div class="code"><div class="h">Workflow «Soporte · Resumen diario» (JSON para pegar en el lienzo)<button class="copy" type="button">Copiar</button></div><pre><code>{
+  "nodes": [
+    {
+      "parameters": {"rule": {"interval": [{"field": "days", "triggerAtHour": 9}]}},
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [0, 0],
+      "id": "e5f6a7b8-12bb-4c2d-9e3f-4a5b6c7d0001",
+      "name": "Cada mañana a las 9"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 200],
+      "id": "e5f6a7b8-12bb-4c2d-9e3f-4a5b6c7d0002",
+      "name": "Probar ahora"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {"__rl": true, "mode": "name", "value": "incidencias"},
+        "matchType": "allConditions",
+        "filters": {"conditions": [{"keyName": "createdAt", "condition": "gte", "keyValue": "={{ $now.minus({ days: 1 }).toISO() }}"}]},
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [240, 100],
+      "id": "e5f6a7b8-12bb-4c2d-9e3f-4a5b6c7d0003",
+      "name": "Incidencias de 24 h",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Se ejecuta una vez con todas las incidencias de las últimas 24 horas\n// (si no hay ninguna, llega un item vacío gracias a Always Output Data)\nconst filas = $input.all().map(i =&gt; i.json).filter(f =&gt; f.ticket);\nconst fecha = $now.setLocale('es').toFormat(\"cccc d 'de' LLLL\");\n\nif (filas.length === 0) {\n  return [{ json: { total: 0, texto: `Soporte · ${fecha}: ninguna incidencia nueva.` } }];\n}\n\n// Cuenta cuántas filas hay de cada valor de un campo\nconst contar = campo =&gt; filas.reduce((acc, f) =&gt; {\n  acc[f[campo]] = (acc[f[campo]] ?? 0) + 1;\n  return acc;\n}, {});\nconst porCategoria = contar('categoria');\nconst porUrgencia = contar('urgencia');\nconst urgentes = filas.filter(f =&gt; f.urgencia === 'alta');\nconst pendientes = filas.filter(f =&gt; f.clasificado_por === 'pendiente');\n\nconst lineas = [\n  `Soporte · ${fecha}`,\n  `Incidencias nuevas: ${filas.length}`,\n  'Por categoría: ' + Object.entries(porCategoria).map(([c, n]) =&gt; `${c} ${n}`).join(', '),\n  'Por urgencia: ' + ['alta', 'media', 'baja'].map(u =&gt; `${u} ${porUrgencia[u] ?? 0}`).join(', ')\n];\nif (urgentes.length) {\n  lineas.push('', 'Urgentes:');\n  urgentes.forEach(f =&gt; lineas.push(`- ${f.ticket} · ${f.nombre}: ${f.resumen}`));\n}\nif (pendientes.length) lineas.push('', `Sin clasificar (revisar a mano): ${pendientes.length}`);\n\nreturn [{\n  json: {\n    total: filas.length,\n    por_categoria: porCategoria,\n    por_urgencia: porUrgencia,\n    urgentes: urgentes.length,\n    pendientes: pendientes.length,\n    texto: lineas.join('\\n')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 100],
+      "id": "e5f6a7b8-12bb-4c2d-9e3f-4a5b6c7d0004",
+      "name": "Resumir el día"
+    },
+    {
+      "parameters": {
+        "chatId": "TU_CHAT_ID",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {"parse_mode": "HTML", "appendAttribution": false}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [720, 100],
+      "id": "e5f6a7b8-12bb-4c2d-9e3f-4a5b6c7d0005",
+      "name": "Enviar resumen",
+      "webhookId": "0c3d4e5f-6a7b-4c8d-9e0f-2a3b4c5d6e7f",
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Cada mañana a las 9": {"main": [[{"node": "Incidencias de 24 h", "type": "main", "index": 0}]]},
+    "Probar ahora": {"main": [[{"node": "Incidencias de 24 h", "type": "main", "index": 0}]]},
+    "Incidencias de 24 h": {"main": [[{"node": "Resumir el día", "type": "main", "index": 0}]]},
+    "Resumir el día": {"main": [[{"node": "Enviar resumen", "type": "main", "index": 0}]]}
+  }
+}</code></pre></div>
+      </div>
+    </div>
+
+    <h2 id="problemas">Problemas frecuentes</h2>
+    <div class="faq">
+      <details><summary>«Data table with name "incidencias" not found» o la tabla no aparece en la lista</summary><div><p>La tabla no existe o tiene otro nombre (las soluciones la buscan como <code>incidencias</code>, en minúsculas). Créala en <em>Overview → Data tables</em> o cambia en el nodo <em>Data table</em> a <em>From list</em> y elígela.</p></div></details>
+      <details><summary>Error al guardar: una columna no existe</summary><div><p>Con <em>Map Automatically</em>, cada campo del item tiene que tener su columna. Compara los nombres de la salida de <em>Preparar registro</em> con las columnas de la tabla: una tilde o una mayúscula de más bastan para fallar. Si añades un campo en el Code, añade también la columna.</p></div></details>
+      <details><summary>Todas las incidencias salen como «pendiente»</summary><div><p>La IA está fallando siempre y la rama de error lo está escondiendo. Abre una ejecución y mira la salida <em>Error</em> de <em>Clasificar con IA</em>: el campo <code>error</code> dice qué pasa (credencial, modelo que ya no existe, cuota agotada). Es justo lo que avisa el resumen diario con «Sin clasificar».</p></div></details>
+      <details><summary>«Model output doesn't fit required format»</summary><div><p>El modelo ha devuelto algo que no encaja con el ejemplo del parser. Baja la temperatura, revisa que el mensaje de sistema nombra los mismos campos que el ejemplo o activa <em>Auto-Fix Format</em> en el parser (otra llamada al modelo). Mientras tanto, la rama de error guarda el mensaje igualmente.</p></div></details>
+      <details><summary><code>$json.nombre.trim is not a function</code> en Normalizar</summary><div><p>El formulario no ha enviado ese campo con ese nombre: revisa el <em>Field Name</em> de cada elemento del formulario. Sin <em>Field Name</em>, la clave es la etiqueta completa («Nombre»).</p></div></details>
+      <details><summary>El resumen diario dice «ninguna incidencia» aunque las hay</summary><div><p>Revisa la condición del <em>Data table</em> (<code>createdAt</code> · <em>Greater Than or Equal</em>) y que la expresión esté en modo <em>Expression</em>. Si el workflow publicado sigue la versión antigua, vuelve a publicarlo.</p></div></details>
+      <details><summary>El formulario de producción da 404</summary><div><p>El workflow no está publicado o usas la URL de prueba (<code>/form-test/</code>) en vez de la de producción (<code>/form/</code>). Lo viste en el módulo 6.</p></div></details>
+    </div>
+
+    <h2 id="mejoras">Mejoras para seguir practicando</h2>
+    <p>El proyecto funciona, pero un sistema real nunca está terminado. Elige una o varias:</p>
+    <div class="grid">
+      <div class="card"><h3 style="margin-top:0">Respuesta con aprobación</h3><p style="margin:0">Envía el borrador de <code>respuesta</code> al cliente por Gmail, pero solo después de que tú lo apruebes: busca la operación <em>Send and Wait for Response</em> de Gmail o Telegram (categoría <em>Human in the loop</em>) y, si lo apruebas, envía el email y actualiza la fila (<em>Data table → Update</em>).</p></div>
+      <div class="card"><h3 style="margin-top:0">Número de ticket al cliente</h3><p style="margin:0">Cambia <em>Respond When</em> del formulario a <em>Workflow Finishes</em> y termina con un nodo <em>n8n Form</em> en modo <em>Form Ending</em> que muestre «Tu número de incidencia es SOP-…».</p></div>
+      <div class="card"><h3 style="margin-top:0">Agente que consulta la tabla</h3><p style="margin:0">Crea un chat (módulo 10) con un AI Agent que tenga como herramienta el nodo <em>Data table</em> (<em>Get</em>), para preguntar «¿cuántas incidencias de envío hubo esta semana?».</p></div>
+      <div class="card"><h3 style="margin-top:0">Detectar repetidos</h3><p style="margin:0">Antes de guardar, busca en la tabla si el mismo email escribió en la última hora (<em>Data table → If Row Exists</em>). Si es así, no avises dos veces por Telegram.</p></div>
+    </div>
+
+    <h2 id="siguiente">¿Y ahora qué?</h2>
+    <p>Has terminado el tutorial. Sabes instalar n8n, construir workflows con datos, expresiones, lógica y código, conectarlo con servicios externos, usar la IA con criterio y hacer que todo aguante los fallos. Algunas ideas para seguir:</p>
+    <ul class="lines">
+      <li><code>Plantillas</code><span>En <code>n8n.io/workflows</code> hay miles de workflows de la comunidad. Ábrelos, entiende cómo están hechos y adáptalos: es la forma más rápida de aprender trucos nuevos.</span></li>
+      <li><code>Sub-workflows</code><span>Cuando un workflow crece, divídelo: el nodo <em>Execute Sub-workflow</em> (y el trigger <em>When Executed by Another Workflow</em>) te permite reutilizar piezas, como funciones.</span></li>
+      <li><code>Un servidor de verdad</code><span>Para que tus workflows funcionen las 24 horas y reciban webhooks de internet, instala n8n en un servidor con dominio y HTTPS (o usa n8n Cloud). Usa PostgreSQL y haz copias de seguridad de la base de datos y de la clave de cifrado.</span></li>
+      <li><code>La comunidad</code><span>El foro oficial (<code>community.n8n.io</code>) y la documentación (<code>docs.n8n.io</code>) son tus mejores aliados. Cuando preguntes, comparte el error copiado con <em>Copy to Clipboard</em> y el JSON del workflow sin credenciales.</span></li>
+      <li><code>Versiones</code><span>n8n saca versiones cada semana y ya existe la rama 3.x. Lee las notas de versión antes de actualizar y fija la versión en tu <code>compose.yml</code> (módulo 2).</span></li>
+    </ul>
+    <div class="fin">
+      <p class="fin-t">¡Enhorabuena!</p>
+      <p>Has completado los 12 módulos del tutorial de n8n. Marca este módulo como completado y vuelve al índice para ver tu progreso.</p>
+    </div>
+
+    <h2 id="test">Comprueba lo que has aprendido</h2>
+    <div id="quiz" class="quiz"></div>
+
+    <button class="btn done-btn" type="button" data-marcar>Marcar módulo como completado</button>
+
+    <nav class="pager" aria-label="Navegación entre módulos">
+      <a class="btn ghost" href="11-errores.html">← Módulo 11: Errores y depuración</a>
+      <a class="btn" href="../index.html">Volver al índice</a>
+    </nav>
+  </main>
+</div>
+<footer>Tutorial didáctico de n8n · Basado en la <a href="https://docs.n8n.io/">documentación oficial</a> de n8n 2.x · Revisado en noviembre de 2026</footer>
+
+<script>
+window.FLUJOS = {
+  recibir: [
+    { tipo: 'trig', ico: '▤', t: 'Formulario de soporte', d: 'Form Trigger' },
+    { ico: '✎', t: 'Normalizar', d: 'Edit Fields' },
+    { tipo: 'ai', ico: 'IA', t: 'Clasificar con IA', d: 'Basic LLM Chain + Gemini' },
+    { ico: '{ }', t: 'Preparar registro', d: 'Code · Each Item' },
+    { ico: '▦', t: 'Guardar incidencia', d: 'Data table · Insert' },
+    { ico: '?', t: '¿Urgente?', d: 'If' },
+    { ico: '✉', t: 'Avisar por Telegram', d: 'Solo si es urgente' }
+  ],
+  resumen: [
+    { tipo: 'trig', ico: '⏱', t: 'Cada mañana a las 9', d: 'Schedule (o Probar ahora)' },
+    { ico: '▦', t: 'Incidencias de 24 h', d: 'Data table · Get' },
+    { ico: '{ }', t: 'Resumir el día', d: 'Code · All Items' },
+    { ico: '✉', t: 'Enviar resumen', d: 'Telegram' }
+  ],
+  avisos: [
+    { tipo: 'trig', ico: '⚡', t: 'Error Trigger', d: 'Si falla 1 o 2' },
+    { ico: '✎', t: 'Preparar aviso', d: 'Edit Fields' },
+    { ico: '✉', t: 'Aviso', d: 'Telegram o Gmail' }
+  ]
+};
+window.CASOS = [
+  { nombre: 'Lucía Martín', email: 'lucia@ejemplo.com', pedido: '1043', mensaje: 'Me habéis cobrado dos veces el pedido 1043. Quiero que me devolváis el dinero ya.', esperado: 'pago · alta' },
+  { nombre: 'marta gil ', email: 'Marta@Ejemplo.com', pedido: '1051', mensaje: 'El pedido 1051 lleva 10 días en camino y el seguimiento no se mueve.', esperado: 'envio · alta' },
+  { nombre: 'Jorge Pérez', email: 'jorge@ejemplo.com', pedido: '1060', mensaje: 'Hola, ¿puedo cambiar la lámpara de pie que compré por otra de color blanco?', esperado: 'devolucion · media' },
+  { nombre: 'Ana Ruiz', email: 'ana@ejemplo.com', pedido: '1062', mensaje: 'La lámpara de mesa ha llegado con el cristal roto y hay trozos por toda la caja.', esperado: 'producto · alta' },
+  { nombre: 'Pablo Soto', email: 'pablo@ejemplo.com', pedido: '', mensaje: '¿Tenéis tienda física en Valencia para ver las lámparas antes de comprar?', esperado: 'otro · baja' }
+];
+window.QUIZ = [
+  { p: 'Para clasificar cada mensaje del formulario, ¿por qué una Basic LLM Chain y no un AI Agent?', o: ['Porque el AI Agent no admite Gemini', 'Porque es una sola pregunta al modelo: sin conversación, memoria ni herramientas, la cadena es más simple y barata', 'Porque la cadena no necesita credencial'], c: 1, e: 'El agente brilla cuando hay que conversar o decidir qué herramienta usar. Clasificar es una única llamada.' },
+  { p: 'La IA falla (cuota agotada) después de los reintentos. ¿Qué hace el proyecto con ese mensaje?', o: ['Se pierde y la ejecución falla', 'Sale por la salida Error y se guarda igualmente como «pendiente» para revisarlo a mano', 'Se reintenta para siempre'], c: 1, e: 'On Error en «Continue (using error output)» lleva el item a Preparar registro, que pone valores por defecto y clasificado_por = pendiente.' },
+  { p: '¿Por qué el nodo Data table del resumen diario tiene activado Always Output Data?', o: ['Para que el resumen se envíe también los días sin incidencias', 'Para que lea todas las filas', 'Para que no haga falta credencial'], c: 0, e: 'Sin filas, el nodo no sacaría items y el workflow terminaría ahí. Con Always Output Data sale un item vacío y el Code escribe «ninguna incidencia nueva».' },
+  { p: 'El Code «Preparar registro» lee el nombre con $(\'Normalizar\').item.json en lugar de $json. ¿Por qué?', o: ['Porque $json no existe en Run Once for Each Item', 'Porque detrás de la cadena $json trae la respuesta de la IA (o el error), y los datos del formulario están en Normalizar', 'Porque es más rápido'], c: 1, e: 'Cada nodo trabaja con la salida del anterior. Para recuperar datos de un nodo anterior se usa $(\'Nodo\').item.' },
+  { p: 'Tienes la tabla «incidencias» y el Code saca un campo nuevo, «canal», que no está en la tabla. Con Map Automatically, ¿qué pasa?', o: ['Se crea la columna sola', 'El nodo Data table falla al insertar: hay que añadir la columna a la tabla', 'El campo se ignora siempre'], c: 1, e: 'Cada campo tiene que tener su columna. Si añades un campo en el Code, añade también la columna en la tabla.' },
+  { p: 'Ya está todo publicado. ¿Qué te avisa si mañana la tabla da un error a las 3 de la madrugada?', o: ['Nada: lo verás en Executions cuando mires', 'El error workflow «Avisos de error» asignado en los Settings de los dos workflows', 'El resumen diario'], c: 1, e: 'Los errores no controlados hacen fallar la ejecución y disparan el error workflow, que te avisa al momento.' }
+];
+</script>
+<script src="../js/main.js"></script>
+<script>
+{
+  /* ---- Casos de prueba en la tabla del plan ---- */
+  const escH = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const tc = document.getElementById('casos');
+  if (tc) tc.innerHTML = window.CASOS.map((c, i) => `<tr><td><strong>${i + 1}.</strong> ${escH(c.mensaje)}</td><td>${escH(c.esperado)}</td></tr>`).join('');
+
+  /* ---- Simulador del proyecto ---- */
+  const $p = id => document.getElementById(id);
+  const CODIGO_REGISTRO = "// Se ejecuta una vez por incidencia\n// Datos del formulario (normalizados) y clasificación de la IA\nconst f = $('Normalizar').item.json;\nconst ia = $json.output ?? {};   // si la IA falló, llega sin «output»\n\nconst urgencia = ['alta', 'media', 'baja'].includes(ia.urgencia) ? ia.urgencia : 'media';\nconst prioridad = { alta: 1, media: 2, baja: 3 }[urgencia];\n\nreturn {\n  ticket: 'SOP-' + $execution.id,\n  nombre: f.nombre,\n  email: f.email,\n  pedido: f.pedido,\n  mensaje: f.mensaje,\n  categoria: ia.categoria ?? 'otro',\n  urgencia,\n  prioridad,\n  resumen: ia.resumen ?? f.mensaje.slice(0, 80),\n  respuesta: ia.respuesta ?? '',\n  clasificado_por: ia.categoria ? 'ia' : 'pendiente'\n};";
+  const CODIGO_RESUMEN = "// Se ejecuta una vez con todas las incidencias de las últimas 24 horas\n// (si no hay ninguna, llega un item vacío gracias a Always Output Data)\nconst filas = $input.all().map(i => i.json).filter(f => f.ticket);\nconst fecha = $now.setLocale('es').toFormat(\"cccc d 'de' LLLL\");\n\nif (filas.length === 0) {\n  return [{ json: { total: 0, texto: `Soporte · ${fecha}: ninguna incidencia nueva.` } }];\n}\n\n// Cuenta cuántas filas hay de cada valor de un campo\nconst contar = campo => filas.reduce((acc, f) => {\n  acc[f[campo]] = (acc[f[campo]] ?? 0) + 1;\n  return acc;\n}, {});\nconst porCategoria = contar('categoria');\nconst porUrgencia = contar('urgencia');\nconst urgentes = filas.filter(f => f.urgencia === 'alta');\nconst pendientes = filas.filter(f => f.clasificado_por === 'pendiente');\n\nconst lineas = [\n  `Soporte · ${fecha}`,\n  `Incidencias nuevas: ${filas.length}`,\n  'Por categoría: ' + Object.entries(porCategoria).map(([c, n]) => `${c} ${n}`).join(', '),\n  'Por urgencia: ' + ['alta', 'media', 'baja'].map(u => `${u} ${porUrgencia[u] ?? 0}`).join(', ')\n];\nif (urgentes.length) {\n  lineas.push('', 'Urgentes:');\n  urgentes.forEach(f => lineas.push(`- ${f.ticket} · ${f.nombre}: ${f.resumen}`));\n}\nif (pendientes.length) lineas.push('', `Sin clasificar (revisar a mano): ${pendientes.length}`);\n\nreturn [{\n  json: {\n    total: filas.length,\n    por_categoria: porCategoria,\n    por_urgencia: porUrgencia,\n    urgentes: urgentes.length,\n    pendientes: pendientes.length,\n    texto: lineas.join('\\n')\n  }\n}];";
+  /* Mini-motor: ejecuta el código de un nodo Code con las variables de n8n que usa la práctica */
+  const crearNow = () => {
+    const d = new Date();
+    const now = {
+      setLocale() { return now; },
+      minus() { return now; },
+      toISO() { return d.toISOString(); },
+      toFormat(fmt) {
+        const dia = d.toLocaleDateString('es-ES', { weekday: 'long' });
+        const mes = d.toLocaleDateString('es-ES', { month: 'long' });
+        const p2 = n => String(n).padStart(2, '0');
+        return fmt.split(/('[^']*')/).map(trozo => trozo.startsWith("'") ? trozo.slice(1, -1) : trozo
+          .replace(/cccc/g, '@D@').replace(/LLLL/g, '@M@').replace(/yyyy/g, d.getFullYear()).replace(/yy/g, String(d.getFullYear()).slice(2))
+          .replace(/MM/g, p2(d.getMonth() + 1)).replace(/dd/g, p2(d.getDate())).replace(/HH/g, p2(d.getHours())).replace(/mm/g, p2(d.getMinutes())).replace(/ss/g, p2(d.getSeconds()))
+          .replace(/d/g, d.getDate()).replace(/@D@/g, dia).replace(/@M@/g, mes)).join('');
+      }
+    };
+    return now;
+  };
+  const ejecutarCodigo = (codigo, ctx) => {
+    const fn = new Function('$', '$json', '$input', '$now', '$execution', '"use strict";\n' + codigo);
+    return fn(nombre => ({ item: { json: ctx.nodos[nombre] }, all: () => [{ json: ctx.nodos[nombre] }] }), ctx.json || {},
+      { all: () => (ctx.items || []).map(j => ({ json: j })) }, crearNow(), { id: String(ctx.execId) });
+  };
+  const filas = [];
+  let execId = 230, siguienteFila = 1;
+
+  /* Expresiones de «Normalizar» (toTitleCase como en n8n: primera letra de cada palabra en mayúscula) */
+  const toTitleCase = s => s.toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+
+  /* Clasificador por palabras clave: sustituye a la IA en el simulador */
+  const sinTildes = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const clasificar = m => {
+    const t = sinTildes(m);
+    let categoria = 'otro';
+    if (/cobr|cargo|tarjeta|pago|factura|duplicad/.test(t)) categoria = 'pago';
+    else if (/roto|rota|defectu|no funciona|no enciende|quemad|chispa/.test(t)) categoria = 'producto';
+    else if (/devol|cambiar|cambio|reembols/.test(t)) categoria = 'devolucion';
+    else if (/envio|llega|llegado|paquete|transport|seguimiento|retras|camino/.test(t)) categoria = 'envio';
+    else if (/lampara|bombilla|producto|modelo/.test(t) && /no |mal|problema/.test(t)) categoria = 'producto';
+    const dias = (t.match(/(\d+)\s*dias/) || [])[1];
+    let urgencia = 'media';
+    if (/dos veces|duplicad|roto|rota|quemad|chispa|humo|peligr|inaceptable|indignad|furios|ya\.?$/.test(t) || (dias && Number(dias) > 7)) urgencia = 'alta';
+    else if (/^(hola,?\s*)?¿|pregunta|duda|sugerenc|teneis|tienen|horario|catalogo/.test(t) && categoria === 'otro') urgencia = 'baja';
+    const palabras = m.replace(/\s+/g, ' ').trim().split(' ');
+    const resumen = palabras.slice(0, 12).join(' ') + (palabras.length > 12 ? '…' : '');
+    const R = {
+      pago: 'siento mucho el problema con el cobro. Lo estamos revisando con el banco y te escribimos en cuanto lo tengamos claro.',
+      producto: 'lamentamos mucho que la lámpara haya llegado así. ¿Puedes enviarnos una foto? Con ella gestionamos la solución lo antes posible.',
+      devolucion: 'claro, te ayudamos con el cambio. Te escribimos con los pasos a seguir.',
+      envio: 'siento el retraso con tu pedido. Lo estamos revisando con la empresa de transporte y te avisamos en cuanto sepamos algo.',
+      otro: 'gracias por escribirnos. Te respondemos enseguida con la información.'
+    };
+    return { categoria, urgencia, resumen, respuesta: R[categoria] };
+  };
+
+  const ahora = () => new Date().toISOString();
+  const paso = (nodo, tipo, resumen, datos, abierto) => `<li class="${tipo}"><details${abierto ? ' open' : ''}><summary><b>${escH(nodo)}</b><span>${escH(resumen)}</span></summary>${datos !== undefined ? `<pre>${escH(JSON.stringify(datos, null, 2))}</pre>` : ''}</details></li>`;
+
+  const enviar = () => {
+    const v = { nombre: $p('ps-nombre').value, email: $p('ps-email').value, pedido: $p('ps-pedido').value, mensaje: $p('ps-mensaje').value };
+    const aviso = $p('ps-aviso');
+    const falta = [!v.nombre.trim() && 'Nombre', !v.email.trim() && 'Email', !v.mensaje.trim() && 'Mensaje'].filter(Boolean);
+    if (falta.length) { aviso.textContent = 'El formulario no se envía: falta ' + falta.join(', ') + ' (campos obligatorios).'; aviso.className = 'hook-msg bad'; return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) { aviso.textContent = 'El formulario no se envía: el email no es válido.'; aviso.className = 'hook-msg bad'; return; }
+    aviso.textContent = 'Gracias. Hemos recibido tu mensaje y te responderemos pronto.'; aviso.className = 'hook-msg ok';
+    execId++;
+    const pasos = [];
+    const form = { nombre: v.nombre, email: v.email, pedido: v.pedido === '' ? '' : Number(v.pedido), mensaje: v.mensaje, submittedAt: ahora(), formMode: 'test' };
+    pasos.push(paso('Formulario de soporte', 'trig', 'Envío recibido', [form]));
+    const norm = { nombre: toTitleCase(form.nombre.trim()), email: form.email.trim().toLowerCase(), pedido: form.pedido ? String(form.pedido) : '', mensaje: form.mensaje.trim() };
+    pasos.push(paso('Normalizar', '', `«${form.nombre}» → «${norm.nombre}»`, [norm]));
+    let salidaIA;
+    if ($p('ps-fallo').checked) {
+      salidaIA = { ...norm, error: 'The service is receiving too many requests from you' };
+      pasos.push(paso('Clasificar con IA', 'bad', '3 intentos fallidos (cada 5 s) → salida Error', [salidaIA]));
+    } else {
+      salidaIA = { output: clasificar(norm.mensaje) };
+      pasos.push(paso('Clasificar con IA', 'ai', `${salidaIA.output.categoria} · ${salidaIA.output.urgencia}`, [salidaIA]));
+    }
+    let reg;
+    try {
+      reg = ejecutarCodigo(CODIGO_REGISTRO, { nodos: { Normalizar: norm }, json: salidaIA, execId });
+    } catch (e) {
+      pasos.push(paso('Preparar registro', 'bad', 'Error: ' + e.message)); pintar(pasos, true); return;
+    }
+    pasos.push(paso('Preparar registro', '', `Ticket ${reg.ticket} · ${reg.clasificado_por}`, [reg]));
+    const t = ahora();
+    const fila = { id: siguienteFila++, ...reg, createdAt: t, updatedAt: t };
+    filas.push(fila);
+    pasos.push(paso('Guardar incidencia', '', `Fila ${fila.id} añadida a «incidencias»`, [fila]));
+    const urgente = fila.urgencia === 'alta';
+    pasos.push(paso('¿Urgente?', '', urgente ? 'true → Avisar por Telegram' : 'false → no hay nada conectado: termina aquí'));
+    if (urgente) pasos.push(paso('Avisar por Telegram', 'ok', 'Mensaje enviado', { text: `Incidencia URGENTE ${fila.ticket}\n${fila.nombre} (${fila.email})\nCategoría: ${fila.categoria}\n${fila.resumen}` }));
+    pintar(pasos, false);
+    pintarTabla();
+  };
+
+  const pintar = (pasos, fallo) => {
+    $p('ps-pasos').innerHTML = pasos.join('');
+    $p('ps-st').textContent = fallo ? 'Error' : `Success · ejecución ${execId}`;
+    $p('ps-st').className = 'hook-st ' + (fallo ? 'bad' : 'ok');
+  };
+  const pintarTabla = () => {
+    $p('ps-n').textContent = filas.length + (filas.length === 1 ? ' fila' : ' filas');
+    $p('ps-filas').innerHTML = filas.length ? filas.map(f => `<tr class="u-${f.urgencia}"><td>${f.id}</td><td>${escH(f.ticket)}</td><td>${escH(f.nombre)}</td><td>${escH(f.categoria)}</td><td>${escH(f.urgencia)}</td><td>${escH(f.resumen)}</td><td>${escH(f.clasificado_por)}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="rt-empty">Sin filas todavía.</td></tr>';
+  };
+
+  $p('ps-form').addEventListener('submit', e => { e.preventDefault(); enviar(); });
+  $p('ps-casos').innerHTML = window.CASOS.map((c, i) => `<button type="button" data-caso="${i}">${i + 1}. ${escH(c.mensaje.slice(0, 38))}…</button>`).join('');
+  $p('ps-casos').addEventListener('click', e => {
+    const b = e.target.closest('button[data-caso]');
+    if (!b) return;
+    const c = window.CASOS[+b.dataset.caso];
+    $p('ps-nombre').value = c.nombre; $p('ps-email').value = c.email; $p('ps-pedido').value = c.pedido; $p('ps-mensaje').value = c.mensaje;
+    $p('ps-aviso').textContent = 'Caso cargado. Pulsa «Enviar».'; $p('ps-aviso').className = 'hook-msg';
+  });
+  $p('ps-resumen').addEventListener('click', () => {
+    /* Data table · Get con Always Output Data: sin filas sale un item vacío */
+    const items = filas.length ? filas : [{}];
+    const pre = $p('ps-texto');
+    try {
+      const r = ejecutarCodigo(CODIGO_RESUMEN, { items });
+      pre.textContent = 'Resumir el día → texto:\n\n' + r[0].json.texto;
+    } catch (e) { pre.textContent = 'Error: ' + e.message; }
+    pre.hidden = false;
+  });
+  $p('ps-vaciar').addEventListener('click', () => { filas.length = 0; pintarTabla(); $p('ps-texto').hidden = true; });
+}
+</script>
+</body>
+</html>

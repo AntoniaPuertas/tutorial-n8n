@@ -15,7 +15,7 @@
     { id: 'm9', t: 'El nodo Code', f: 'modulos/09-nodo-code.html', d: 'JavaScript dentro de n8n' },
     { id: 'm10', t: 'IA en n8n', f: 'modulos/10-ia.html', d: 'AI Agent, memoria y herramientas' },
     { id: 'm11', t: 'Errores y depuración', f: 'modulos/11-errores.html', d: 'Reintentos, ramas de error y avisos' },
-    { id: 'm12', t: 'Proyecto final', d: 'Próximamente' }
+    { id: 'm12', t: 'Proyecto final', f: 'modulos/12-proyecto-final.html', d: 'Centro de soporte con IA' }
   ];
 
   /* ---- Almacenamiento seguro (puede no estar disponible) ---- */
