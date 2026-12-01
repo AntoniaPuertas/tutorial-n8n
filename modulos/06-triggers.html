@@ -333,7 +333,33 @@
       <li><strong>Añade un segundo trigger.</strong> Pulsa el <strong>+</strong> del lienzo (fuera de cualquier nodo), busca <strong>Webhook</strong> y llámalo <strong>Webhook de contacto</strong>. <em>HTTP Method</em>: <code>POST</code>. <em>Path</em>: <code>contacto</code>. <em>Respond</em>: <em>When Last Node Finishes</em>.</li>
       <li><strong>Conéctalo</strong> a la entrada de «Preparar contacto». Ahora ese nodo tiene dos flechas de entrada: cada ejecución llegará por una sola.</li>
       <li><strong>Escucha.</strong> Abre el Webhook y pulsa <em>Listen for test event</em>. Tienes 120 segundos.</li>
-      <li><strong>Llama a la URL de prueba</strong> con el comando de PowerShell o curl de la sección <a href="#webhook">Webhook</a>. En la terminal recibirás como respuesta el item de «Preparar contacto», con <code>origen: webhook</code> y <code>modo: test</code>.</li>
+      <li><strong>Llama a la URL de prueba</strong> antes de que pasen los 120 segundos. Elige cómo:
+        <div class="tabs">
+          <div role="tablist" aria-label="Cómo llamar al webhook de la práctica">
+            <button role="tab" id="t-pb-ps" aria-controls="p-pb-ps" type="button">Windows (PowerShell)</button>
+            <button role="tab" id="t-pb-sh" aria-controls="p-pb-sh" type="button">macOS / Linux (curl)</button>
+            <button role="tab" id="t-pb-pm" aria-controls="p-pb-pm" type="button">Postman</button>
+          </div>
+          <div role="tabpanel" id="p-pb-ps" aria-labelledby="t-pb-ps">
+            <div class="code"><div class="h">PowerShell<button class="copy" type="button">Copiar</button></div><pre><code>Invoke-RestMethod -Method Post -Uri "http://localhost:5678/webhook-test/contacto" -ContentType "application/json" -Body '{"nombre":"  marta gil","email":"MARTA@Ejemplo.com","tema":"Presupuesto","mensaje":"Quiero una web nueva"}'</code></pre></div>
+          </div>
+          <div role="tabpanel" id="p-pb-sh" aria-labelledby="t-pb-sh">
+            <div class="code"><div class="h">Terminal<button class="copy" type="button">Copiar</button></div><pre><code>curl -X POST "http://localhost:5678/webhook-test/contacto" \
+  -H "Content-Type: application/json" \
+  -d '{"nombre":"  marta gil","email":"MARTA@Ejemplo.com","tema":"Presupuesto","mensaje":"Quiero una web nueva"}'</code></pre></div>
+          </div>
+          <div role="tabpanel" id="p-pb-pm" aria-labelledby="t-pb-pm">
+            <p>Crea una petición nueva con método <strong>POST</strong> y la URL <code>http://localhost:5678/webhook-test/contacto</code>. En la pestaña <em>Body</em> elige <em>raw</em> y, en el desplegable de la derecha, <em>JSON</em> (así Postman añade <code>Content-Type: application/json</code>). Pega este body y pulsa <em>Send</em>:</p>
+            <div class="code"><div class="h">Body (JSON)<button class="copy" type="button">Copiar</button></div><pre><code>{
+  "nombre": "  marta gil",
+  "email": "MARTA@Ejemplo.com",
+  "tema": "Presupuesto",
+  "mensaje": "Quiero una web nueva"
+}</code></pre></div>
+          </div>
+        </div>
+        Como respuesta recibirás el item de «Preparar contacto», con <code>origen: webhook</code> y <code>modo: test</code>.
+      </li>
       <li><strong>Repite la llamada</strong> sin pulsar <em>Listen</em>: obtendrás un error 404. La URL de prueba solo atiende una llamada cada vez que escuchas.</li>
     </ol>
     <h3>Parte C · El horario y la publicación</h3>
@@ -342,7 +368,7 @@
       <li><strong>Su acción.</strong> Conéctale un <em>Edit Fields</em> llamado <strong>Recordatorio</strong> con tres campos String: <code>mensaje</code> = <code>Revisa los contactos recibidos en la pestaña Executions.</code> (fijo), <code>dia</code> = <code>{{ $now.setLocale('es').toFormat("cccc d 'de' LLLL") }}</code> y <code>programado_para</code> = <code>{{ $json.timestamp }}</code>. Pulsa <em>Execute step</em> en el Schedule para probarlo sin esperar a mañana.</li>
       <li><strong>Comprueba la zona horaria</strong> en <em>Settings</em> del workflow: debe ser Europe/Madrid (o la tuya).</li>
       <li><strong>Publica</strong> con <kbd>Shift</kbd> + <kbd>P</kbd>.</li>
-      <li><strong>Prueba producción.</strong> Abre <code>http://localhost:5678/form/formulario-contacto</code> en otra pestaña y envía el formulario. Después repite el comando de la terminal cambiando <code>webhook-test</code> por <code>webhook</code> (ahora funciona todas las veces que quieras, sin pulsar <em>Listen</em>).</li>
+      <li><strong>Prueba producción.</strong> Abre <code>http://localhost:5678/form/formulario-contacto</code> en otra pestaña y envía el formulario. Después repite la llamada de la Parte B (terminal o Postman) cambiando <code>webhook-test</code> por <code>webhook</code> en la URL. Ahora funciona todas las veces que quieras, sin pulsar <em>Listen</em>.</li>
       <li><strong>Mira las ejecuciones.</strong> El lienzo no muestra nada nuevo: abre la pestaña <em>Executions</em>. Verás las dos ejecuciones de producción; ábrelas y comprueba que <code>modo</code> vale <code>production</code>.</li>
       <li><strong>Limpieza (opcional).</strong> Si no quieres que el recordatorio se ejecute cada mañana, despublica el workflow.</li>
     </ol>
